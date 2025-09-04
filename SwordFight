@@ -1,0 +1,775 @@
+if _G.hubAlrddyLaed then return end
+_G.hubAlrddyLaed = true
+
+-- Criação da Interface
+local screenGui = Instance.new("ScreenGui")
+screenGui.Parent = game.Players.LocalPlayer:WaitForChild("PlayerGui")
+screenGui.ResetOnSpawn = false
+
+-- Estado
+local isMinimized = false
+local autoUseToolEnabled = false
+
+_G.spamRocketsEnabled = false
+_G.speedCoil = false
+_G.antiVoidEnabled = false
+_G.antiVoid2Enabled = false
+_G.antiVoidInitialized = false
+_G.swordsTeleporterEnabled = false
+_G.swordsTeleporterInitialized = false
+
+-- Variáveis configuráveis
+local numBombs = 30
+local radius = 10
+local rocketDelay = 0.1
+local fallSpeedThreshold = -120
+local fallHeightThreshold = 40
+local maxSafePositions = 500
+local speed = 16
+local autoJump = true 
+
+-- Container principal
+local hubContainer = Instance.new("Frame")
+hubContainer.Size = UDim2.new(0, 200, 0, 355)
+hubContainer.Position = UDim2.new(0.5, 300, 0.5, -260)
+hubContainer.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+hubContainer.BackgroundTransparency = 0.2
+hubContainer.Active = true
+hubContainer.Draggable = true
+hubContainer.Parent = screenGui
+
+local function createUICorner(parent, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius)
+    corner.Parent = parent
+end
+createUICorner(hubContainer, 12)
+
+-- Título
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -40, 0, 30)
+title.Position = UDim2.new(0, 10, 0, 5)
+title.Text = "SwordFight"
+title.TextColor3 = Color3.fromRGB(255, 215, 0)
+title.BackgroundTransparency = 1
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = hubContainer
+
+-- Botão de minimizar
+local minimizeButton = Instance.new("TextButton")
+minimizeButton.Size = UDim2.new(0, 30, 0, 30)
+minimizeButton.Position = UDim2.new(1, -35, 0, 5)
+minimizeButton.Text = "↓"
+minimizeButton.TextColor3 = Color3.fromRGB(255, 215, 0)
+minimizeButton.Font = Enum.Font.GothamBold
+minimizeButton.TextSize = 20
+minimizeButton.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+minimizeButton.BackgroundTransparency = 1
+minimizeButton.Parent = hubContainer
+createUICorner(minimizeButton, 8)
+
+local function toggleMinimize()
+    isMinimized = not isMinimized
+    minimizeButton.Text = isMinimized and "↑" or "↓"
+    for _, obj in pairs(hubContainer:GetChildren()) do
+    if obj:IsA("TextButton") and obj ~= minimizeButton then
+        obj.Visible = not isMinimized
+    elseif obj:IsA("TextLabel") and obj ~= title then
+        obj.Visible = not isMinimized
+    elseif obj:IsA("Frame") and obj ~= hubContainer then
+        obj.Visible = false -- Sempre esconde os painéis ao minimizar/maximizar
+    end
+end
+    hubContainer.Size = isMinimized and UDim2.new(0, 200, 0, 40) or UDim2.new(0, 200, 0, 355)
+end
+minimizeButton.MouseButton1Click:Connect(toggleMinimize)
+
+-- Botões
+local function createButton(name, position)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(0, 180, 0, 40)
+    button.Position = position
+    button.Text = name
+    button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    button.TextColor3 = Color3.fromRGB(255, 215, 0)
+    button.BackgroundTransparency = 0.4
+    button.Font = Enum.Font.Gotham
+    button.TextSize = 14
+    button.Parent = hubContainer
+    createUICorner(button, 10)
+    return button
+end
+
+local buttonNames = {
+    "Spam Rockets", "Ultra Smoke",
+    "Auto Use Tool", "Reach Sword", "Last Death Position", "Anti Void", "Infinite Yield"
+}
+
+local buttons, yOffset = {}, 35
+for i, name in ipairs(buttonNames) do
+    buttons[i] = createButton(name, UDim2.new(0, 10, 0, yOffset))
+    yOffset += 45
+end
+
+-- Função para criar painel de configuração
+local function createConfigPanel(yPos, labelsAndDefaults, assignFuncs)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(0, 25, 0, 25)
+    button.Position = UDim2.new(0, 165, 0, yPos + 7)
+    button.Text = "⚙️"
+    button.TextColor3 = Color3.fromRGB(255, 215, 0)
+    button.Font = Enum.Font.GothamBold
+    button.TextSize = 14
+    button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    button.BackgroundTransparency = 1
+    button.Parent = hubContainer
+    createUICorner(button, 6)
+
+    local panel = Instance.new("Frame")
+    panel.Size = UDim2.new(0, 180, 0, 50 + (#labelsAndDefaults * 30))
+    panel.Position = UDim2.new(0, -180, 0, offsetY)
+    panel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    panel.BackgroundTransparency = 0.4
+    panel.Visible = false
+    panel.Parent = hubContainer
+    createUICorner(panel, 10)
+
+    for i, entry in ipairs(labelsAndDefaults) do
+        local isCheckbox = entry.label:find("Anti%-Void")
+        local isSimpleButton = entry.isButton == true
+
+        local label = Instance.new("TextLabel")
+        label.Text = entry.label
+        label.Size = UDim2.new(0, 120, 0, 20)
+        label.Position = UDim2.new(0, 5, 0, 10 + ((i - 1) * 30))
+        label.TextColor3 = Color3.fromRGB(255, 215, 0)
+        label.BackgroundTransparency = 1
+        label.Font = Enum.Font.Gotham
+        label.TextSize = 13
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Parent = panel
+
+        if isSimpleButton then
+            -- BOTÃO CLICÁVEL
+            local button = Instance.new("TextButton")
+            button.Text = "O"
+            button.Size = UDim2.new(0, 40, 0, 20)
+            button.Position = UDim2.new(0, 135, 0, 10 + ((i - 1) * 30))
+            button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+            button.BackgroundTransparency = 0.4
+            button.TextColor3 = Color3.fromRGB(255, 215, 0)
+            button.Font = Enum.Font.Gotham
+            button.TextSize = 13
+            button.Parent = panel
+            createUICorner(button, 5)
+
+            button.MouseButton1Click:Connect(function()
+                assignFuncs[i]() -- executa a função
+            end)
+
+        elseif isCheckbox then
+            -- CHECKBOX
+            local check = Instance.new("TextButton")
+            check.Size = UDim2.new(0, 40, 0, 20)
+            check.Position = UDim2.new(0, 135, 0, 10 + ((i - 1) * 30))
+            check.Text = entry.default == "On" and "O" or ""
+            check.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+            check.BackgroundTransparency = 0.4
+            check.TextColor3 = Color3.fromRGB(255, 215, 0)
+            check.Font = Enum.Font.Gotham
+            check.TextSize = 13
+            check.Parent = panel
+            createUICorner(check, 5)
+
+            check.MouseButton1Click:Connect(function()
+                local newState = check.Text == "" and 1 or 0
+                assignFuncs[i](newState)
+                check.Text = newState == 1 and "O" or ""
+            end)
+        else
+            -- CAMPO NUMÉRICO
+            local box = Instance.new("TextBox")
+            box.Text = tostring(entry.default)
+            box.Size = UDim2.new(0, 40, 0, 20)
+            box.Position = UDim2.new(0, 135, 0, 10 + ((i - 1) * 30))
+            box.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+            box.BackgroundTransparency = 0.4
+            box.TextColor3 = Color3.fromRGB(255, 215, 0)
+            box.Font = Enum.Font.Gotham
+            box.TextSize = 13
+            box.ClearTextOnFocus = false
+            box.Parent = panel
+            createUICorner(box, 5)
+
+            box.FocusLost:Connect(function()
+                local val = tonumber(box.Text)
+                if val then
+                    assignFuncs[i](val)
+                else
+                    box.Text = "Inv"
+                end
+            end)
+        end
+    end
+
+    button.MouseButton1Click:Connect(function()
+        panel.Visible = not panel.Visible
+    end)
+end
+
+----------------------------------------
+-- CONFIG PANELS
+----------------------------------------
+
+-- Painel do Spam Rockets
+createConfigPanel(35, {
+    {label = "Num Bombs:", default = numBombs},
+    {label = "Radius:", default = radius},
+    {label = "Delay:", default = rocketDelay},
+}, {
+    function(v) numBombs = v end,
+    function(v) radius = v end,
+    function(v) rocketDelay = v end,
+})
+
+-- Painel do Anti-Void
+createConfigPanel(35 + 5*45, {
+    {label = "Fall Speed:", default = fallSpeedThreshold},
+    {label = "Fall Height:", default = fallHeightThreshold},
+    {label = "Max Safe:", default = maxSafePositions},
+    {label = "Anti-Void:", default = _G.antiVoidEnabled and "On" or "Off"},
+    {label = "Anti-Void2:", default = _G.antiVoid2Enabled and "On" or "Off"},
+}, {
+    function(v)
+    fallSpeedThreshold = v
+    _G.antiVoid_lastY = nil
+end,
+function(v)
+    fallHeightThreshold = v
+    _G.antiVoid_lastY = nil
+end,
+function(v)
+    maxSafePositions = v
+    _G.antiVoid_lastY = nil
+end,
+    function(val)
+        if val == 1 then
+            _G.antiVoidEnabled = true
+            _G.antiVoid2Enabled = false
+            buttons[6].Text = "Anti Void 2    O"
+        else
+            _G.antiVoidEnabled = false
+            buttons[6].Text = "Anti Void"
+        end
+    end,
+    function(val)
+        if val == 1 then
+            _G.antiVoid2Enabled = true
+            _G.antiVoidEnabled = false
+            buttons[6].Text = "Anti Void 2    O"
+        else
+            _G.antiVoid2Enabled = false
+            buttons[6].Text = "Anti Void"
+        end
+    end
+})
+
+-- Painel do SwordsTeleporter
+createConfigPanel(35 + 2 * 45, {
+    {label = "Player Speed:", default = 16}, -- velocidade padrão do jogador
+    {label = "Infinite Health", isButton = true},
+    {label = "NoAutoJump", isButton = true},
+    {label = "AutoEquipTools", isButton = true},
+    {label = "ShiftLock", isButton = true},
+    {label = "Roblox_Egor", isButton = true},
+}, {
+    function(v)
+        -- Atualiza a velocidade padrão
+        speed = v
+        local character = game.Players.LocalPlayer.Character
+        if character then
+            local humanoid = character:FindFirstChildOfClass("Humanoid")
+            if humanoid then
+                humanoid.WalkSpeed = speed
+            end
+        end
+    end,
+
+    function()
+        -- Infinite Health
+        local player = game.Players.LocalPlayer
+        local character = player.Character or player.CharacterAdded:Wait()
+        local humanoid = character:WaitForChild("Humanoid")
+        local infinito = 99e999
+
+        humanoid.MaxHealth = infinito
+        humanoid.Health = infinito
+    end,
+
+    function()
+        -- NoAutoJump
+        local player = game.Players.LocalPlayer
+        local function disableAutoJump()
+            local char = player.Character
+            if char then
+                local humanoid = char:FindFirstChildOfClass("Humanoid")
+                if humanoid then
+                    humanoid.AutoJumpEnabled = false
+                end
+            end
+        end
+
+        disableAutoJump()
+        player.CharacterAdded:Connect(function()
+            repeat wait() until player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+            disableAutoJump()
+        end)
+    end,
+
+    function()
+        -- AutoEquipTools
+        loadstring(game:HttpGet("https://pastebin.com/raw/nzdZGWFf"))()
+    end,
+
+    function()
+        -- ShiftLock
+        loadstring(game:HttpGet("https://pastebin.com/raw/F65HRu0f"))()
+    end,
+
+    function()
+        -- Roblox_Egor
+        loadstring(game:HttpGet("https://pastebin.com/raw/MTXu030g"))()
+    end
+})
+
+-- Funções do Hub
+local RunService = game:GetService("RunService")
+
+local function onRocketLauncherClicked()
+    _G.spamRocketsEnabled = not _G.spamRocketsEnabled
+    task.spawn(function()
+        while _G.spamRocketsEnabled do
+            local player = game.Players.LocalPlayer
+            local char = player.Character
+            local tool = char and char:FindFirstChild("RocketLauncher")
+            local rootPart = char and char:FindFirstChild("HumanoidRootPart")
+            if not tool then 
+                _G.spamRocketsEnabled = false 
+                break 
+            end
+            task.wait(rocketDelay)
+            if rootPart then
+                local center = rootPart.Position + rootPart.CFrame.LookVector * 30
+                local function spawnBomb(pos)
+                    if tool:FindFirstChild("BattleRocketEvent") then
+                        tool.BattleRocketEvent:FireServer(pos)
+                    end
+                end
+                for i = 1, numBombs do
+                    local angle = math.rad((360 / numBombs) * i)
+                    local x = center.X + radius * math.cos(angle)
+                    local z = center.Z + radius * math.sin(angle)
+                    local pos = Vector3.new(x, center.Y, z)
+                    spawnBomb(pos)
+                end
+                spawnBomb(center)
+            end
+        end
+    end)
+end
+
+    local function onSpeedCoilClicked()
+    _G.speedCoil = not _G.speedCoil
+    buttons[2].Text = "Ultra Smoke" .. (_G.speedCoil and "    O" or "") .. ""
+
+    if _G.speedCoil then
+        local connection
+        connection = RunService.RenderStepped:Connect(function()
+            if not _G.speedCoil then connection:Disconnect() return end
+            local char = game.Players.LocalPlayer.Character
+            if char and char:FindFirstChild("SuperSpeedCoil") then
+                local speedEvent = char.SuperSpeedCoil:FindFirstChild("Speed")
+                if speedEvent then
+                    for _ = 1, 3 do speedEvent:FireServer(0) end
+                end
+            end
+        end)
+    end
+end
+
+local RunService = game:GetService("RunService")
+local player = game.Players.LocalPlayer
+
+local autoUseToolEnabled = false
+local autoUseFriends = {}
+local heartbeatFriend
+
+local function disconnectAll()
+    for _, conn in ipairs(autoUseFriends) do
+        if conn.Disconnect then conn:Disconnect() end
+    end
+    autoUseFriends = {}
+    if heartbeatFriend then
+        heartbeatFriend:Disconnect()
+        heartbeatFriend = nil
+    end
+end
+
+local blockedTools = {
+    ["RocketLauncher"] = true,
+    ["MagicCarpet"] = true,
+    ["terbanfly"] = true,
+}
+
+local speedTools = {
+    ["SuperSpeedCoil"] = 16,
+    ["UltraSpeedCoil"] = 32
+}
+
+local function toggleAutoUseTool()
+    autoUseToolEnabled = not autoUseToolEnabled
+    _G.autoUseToolEnabled = autoUseToolEnabled
+    buttons[3].Text = "Auto Use Tool" .. (autoUseToolEnabled and "    O" or "")
+
+    disconnectAll()
+
+    local character = player.Character
+    if not character then return end
+
+    local currentTool
+
+    local function onToolEquipped(tool)
+        if tool and not blockedTools[tool.Name] then
+            currentTool = tool
+        end
+    end
+
+    local function connectToolListeners(char)
+        for _, tool in ipairs(char:GetChildren()) do
+            if tool:IsA("Tool") then
+                onToolEquipped(tool)
+            end
+        end
+        table.insert(autoUseFriends, char.ChildAdded:Connect(function(child)
+            if autoUseToolEnabled and child:IsA("Tool") then
+                onToolEquipped(child)
+            end
+        end))
+        table.insert(autoUseFriends, char.ChildRemoved:Connect(function(child)
+            if child == currentTool then
+                currentTool = nil
+            end
+        end))
+    end
+
+    connectToolListeners(character)
+    table.insert(autoUseFriends, player.CharacterAdded:Connect(connectToolListeners))
+
+    -- Loop de ativação rápido + aplicação de velocidade bônus
+    heartbeatFriend = RunService.Heartbeat:Connect(function()
+        local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            if autoUseToolEnabled and currentTool and speedTools[currentTool.Name] then
+                humanoid.WalkSpeed = speed + speedTools[currentTool.Name]
+            else
+                humanoid.WalkSpeed = speed
+            end
+        end
+
+        if autoUseToolEnabled and currentTool and currentTool.Parent == player.Character then
+            pcall(function()
+                currentTool:Activate()
+            end)
+        end
+    end)
+
+    -- Garantir reset de velocidade ao desativar
+    if not autoUseToolEnabled and character then
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if humanoid then
+            humanoid.WalkSpeed = speed
+        end
+        if heartbeatFriend then
+            heartbeatFriend:Disconnect()
+            heartbeatFriend = nil
+        end
+    end
+end
+
+local function onReachClicked() loadstring(game:HttpGet("https://raw.githubusercontent.com/wuxuin/Reach-sword/refs/heads/main/Reach%20sword"))()
+end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local player = Players.LocalPlayer
+
+-- 🔁 Atualiza personagem quando mudar
+local function onCharacterAdded(char)
+    -- Apenas pega humanoid, sem loop de velocidade
+    local humanoid = char:WaitForChild("Humanoid")
+    local hrp = char:WaitForChild("HumanoidRootPart")
+end
+
+player.CharacterAdded:Connect(onCharacterAdded)
+if player.Character then
+    onCharacterAdded(player.Character)
+end
+
+-- 🟥 BOTÃO: Swords Teleporter
+local function onSwordsTeleporterClicked()
+    _G.swordsTeleporterEnabled = not _G.swordsTeleporterEnabled
+    buttons[5].Text = "Last Death Position" .. (_G.swordsTeleporterEnabled and "    O" or "")
+
+    local lastDeathPosition
+    local tycoonNames = {"Black Base", "Red Base", "Green Base", "Pink Base", "Orange Base", "Yellow Base", "Purple Base", "Blue Base"}
+
+    local function getGiver()
+        local tycoonsFolder = workspace:WaitForChild("Tycoons"):WaitForChild("Tycoons")
+        for _, name in ipairs(tycoonNames) do
+            local tycoon = tycoonsFolder:FindFirstChild(name)
+            if tycoon then
+                local firebrand = tycoon:FindFirstChild("PurchasedObjects"):FindFirstChild("Firebrand")
+                if firebrand and firebrand:FindFirstChild("Giver") then
+                    return firebrand.Giver
+                end
+            end
+        end
+        return nil
+    end
+
+    local function bringSwordToPlayer()
+        local character = player.Character or player.CharacterAdded:Wait()
+        local hrp = character:FindFirstChild("HumanoidRootPart")
+        local giver = getGiver()
+        if giver and hrp then
+            giver.CanCollide = false
+            giver.Transparency = 1
+            giver.CFrame = hrp.CFrame
+        end
+    end
+
+    local function teleportOnRespawn()
+        if not _G.swordsTeleporterEnabled then return end
+        local character = player.Character or player.CharacterAdded:Wait()
+        local hrp = character:WaitForChild("HumanoidRootPart")
+        if lastDeathPosition and lastDeathPosition.Y > -50 then
+            task.wait(0.05)
+            hrp.CFrame = CFrame.new(lastDeathPosition)
+        end
+        bringSwordToPlayer()
+        lastDeathPosition = nil
+    end
+
+    local function setupDeathListener(character)
+        local humanoid = character:WaitForChild("Humanoid")
+        local hrp = character:WaitForChild("HumanoidRootPart")
+        humanoid.Died:Connect(function()
+            lastDeathPosition = hrp.Position
+            player.CharacterAdded:Wait()
+            teleportOnRespawn()
+        end)
+    end
+
+    if not _G.swordsTeleporterInitialized then
+        _G.swordsTeleporterInitialized = true
+        if player.Character then setupDeathListener(player.Character) end
+        player.CharacterAdded:Connect(setupDeathListener)
+    end
+
+    if _G.swordsTeleporterEnabled then
+        bringSwordToPlayer()
+    end
+end
+
+local function onAntiVoidClicked()
+    -- Toggle botão (aciona/desaciona)
+    if not (_G.antiVoidEnabled or _G.antiVoid2Enabled) then
+        _G.antiVoidEnabled = true
+        buttons[6].Text = "Anti Void 1   O"
+    else
+        _G.antiVoidEnabled = false
+        _G.antiVoid2Enabled = false
+        buttons[6].Text = "Anti Void"
+    end
+
+    if _G.antiVoidInitialized then return end
+    _G.antiVoidInitialized = true
+
+    local Players = game:GetService("Players")
+    local RunService = game:GetService("RunService")
+
+    local player = Players.LocalPlayer
+    local character = player.Character or player.CharacterAdded:Wait()
+
+    -- Variáveis globais corrigidas
+    _G.antiVoid_lastY = nil
+    _G.antiVoid_isTeleporting = false
+
+    local safePositions = {}
+    local voidThresholdY = -50
+
+    local function hasGroundBelow(position)
+        local rayOrigin = position
+        local rayDirection = Vector3.new(0, -5, 0)
+        local raycastParams = RaycastParams.new()
+        raycastParams.FilterDescendantsInstances = {character}
+        raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+        local result = workspace:Raycast(rayOrigin, rayDirection, raycastParams)
+        return result and result.Instance and result.Instance.CanCollide
+    end
+
+    local function saveSafeCFrame(cframe)
+        table.insert(safePositions, cframe)
+        if #safePositions > maxSafePositions then
+            table.remove(safePositions, 1)
+        end
+    end
+
+    local function getValidSafeCFrame()
+        for i = #safePositions, 1, -1 do
+            local cframe = safePositions[i]
+            if hasGroundBelow(cframe.Position) then
+                return cframe
+            end
+        end
+        return nil
+    end
+
+    RunService.Heartbeat:Connect(function()
+        if not (_G.antiVoidEnabled or _G.antiVoid2Enabled) then return end
+
+        character = player.Character
+        if not character then return end
+        local hrp = character:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+
+        if hasGroundBelow(hrp.Position) then
+            saveSafeCFrame(hrp.CFrame)
+        end
+
+        if _G.antiVoid_isTeleporting then return end
+
+        -- MODO 1 - Anti-Void (quedas rápidas)
+        if _G.antiVoidEnabled then
+            local currentY = hrp.Position.Y
+            local velocityY = hrp.Velocity.Y
+
+            if _G.antiVoid_lastY then
+                local fallDistance = _G.antiVoid_lastY - currentY
+                if velocityY < fallSpeedThreshold or fallDistance > fallHeightThreshold then
+                    local validCFrame = getValidSafeCFrame()
+                    if validCFrame then
+                        _G.antiVoid_isTeleporting = true
+                        task.wait(0.05)
+                        hrp.CFrame = validCFrame
+                        task.wait(0.4)
+                        _G.antiVoid_isTeleporting = false
+                    end
+                end
+            end
+            _G.antiVoid_lastY = currentY
+
+        -- MODO 2 - Anti-Void2 (só void)
+        elseif _G.antiVoid2Enabled then
+            local currentY = hrp.Position.Y
+            if currentY < voidThresholdY then
+                local validCFrame = getValidSafeCFrame()
+                if validCFrame then
+                    _G.antiVoid_isTeleporting = true
+                    task.wait(0.05)
+                    hrp.CFrame = validCFrame
+                    task.wait(0.4)
+                    _G.antiVoid_isTeleporting = false
+                end
+            end
+        end
+    end)
+end
+
+local function onInfiniteYieldClicked() loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
+end
+
+-- Conectar funções
+buttons[1].MouseButton1Click:Connect(onRocketLauncherClicked)
+buttons[2].MouseButton1Click:Connect(onSpeedCoilClicked)
+buttons[3].MouseButton1Click:Connect(toggleAutoUseTool)
+buttons[4].MouseButton1Click:Connect(onReachClicked)
+buttons[5].MouseButton1Click:Connect(onSwordsTeleporterClicked)
+buttons[6].MouseButton1Click:Connect(onAntiVoidClicked)
+buttons[7].MouseButton1Click:Connect(onInfiniteYieldClicked)
+
+task.defer(function()
+    local t = 0
+    local speed = 1
+    local direction = 1
+
+    local color1 = Color3.fromRGB(0, 0, 80)
+    local color2 = Color3.fromRGB(0, 0, 0)
+
+    local lightText = Color3.fromRGB(255, 255, 255)
+    local darkText = Color3.fromRGB(0, 0, 255)
+
+    -- Juntar botões + outros elementos
+    local allButtons = {}
+    for _, btn in ipairs(buttons) do
+        table.insert(allButtons, btn)
+    end
+    table.insert(allButtons, minimizeButton)
+
+    -- Painéis
+    local allPanels = {}
+    for _, obj in ipairs(hubContainer:GetChildren()) do
+        if obj:IsA("Frame") and obj ~= hubContainer then
+            table.insert(allPanels, obj)
+        end
+    end
+
+    while true do
+        -- calcula interpolação
+        t = t + direction * speed * 0.01
+        if t >= 1 then
+            t = 1
+            direction = -1
+        elseif t <= 0 then
+            t = 0
+            direction = 1
+        end
+
+        -- cor fade
+        local fadeColor = color1:Lerp(color2, t)
+
+        -- aplica no fundo do hub
+        hubContainer.BackgroundColor3 = fadeColor
+
+        -- decide cor do texto
+        local brightness = (fadeColor.R + fadeColor.G + fadeColor.B)/3
+        local textColor = (brightness > 0.2) and lightText or darkText
+
+        -- título
+        title.TextColor3 = textColor
+
+        -- botões
+        for _, btn in ipairs(allButtons) do
+            btn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)   -- botões sempre pretos
+            btn.TextColor3 = textColor
+        end
+
+        -- painéis
+        for _, panel in ipairs(allPanels) do
+            panel.BackgroundColor3 = fadeColor
+            for _, item in ipairs(panel:GetDescendants()) do
+                if item:IsA("TextLabel") or item:IsA("TextButton") or item:IsA("TextBox") then
+                    item.TextColor3 = textColor
+                    if item:IsA("TextButton") or item:IsA("TextBox") then
+                        item.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+                    end
+                end
+            end
+        end
+
+        task.wait(0.01)
+    end
+end)
